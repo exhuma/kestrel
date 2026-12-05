@@ -1,7 +1,6 @@
 """Composition root for the board domain (feature 026)."""
 from __future__ import annotations
 
-import asyncio
 import logging
 from functools import lru_cache
 
@@ -17,6 +16,7 @@ from app.persistence.board_store import get_board_store
 from app.policy import get_specialist_backend_policy
 from app.reasoning.client import ReasoningClient
 from app.reasoning.policy import get_reasoning_policy
+from app.services.background import spawn
 from app.services.board.announcements.content import GateContent
 from app.services.board.announcements.service import (
     AnnouncementDeps,
@@ -315,9 +315,10 @@ def _trigger_scheduling(workflow_id: str) -> None:
     """
     coordinator = get_specialist_roster().get("coordinator")
     backend = get_reasoning_policy().backend_for(coordinator)
-    task = asyncio.create_task(_wake_and_dispatch(workflow_id, backend))
-    task.add_done_callback(
-        lambda t, wid=workflow_id: _log_scheduling_exception(t, wid)
+    spawn(
+        _wake_and_dispatch(workflow_id, backend),
+        name="coordinator wake-up",
+        attributes={"workflow_id": workflow_id},
     )
 
 
@@ -357,22 +358,6 @@ async def _wake_and_dispatch(
     )
 
 
-def _log_scheduling_exception(task: asyncio.Task, workflow_id: str) -> None:
-    """Log a coordinator wake-up/dispatch pass's terminal exception, if any.
-
-    Without this, a failed background task dies with its exception
-    unretrieved (asyncio only logs a generic, easy-to-miss warning).
-    """
-    if task.cancelled():
-        return
-    exc = task.exception()
-    if exc is not None:
-        _logger.error(
-            "workflow %s: scheduling/dispatch failed", workflow_id,
-            exc_info=exc,
-        )
-
-
 def schedule_gate_projection(
     workflow_id: str, card: WorkCard, decision: str
 ) -> None:
@@ -383,9 +368,10 @@ def schedule_gate_projection(
     caller (a router handler) must not block its HTTP response on a
     task-source round trip.
     """
-    task = asyncio.create_task(_project_gate(workflow_id, card, decision))
-    task.add_done_callback(
-        lambda t, wid=workflow_id: _log_scheduling_exception(t, wid)
+    spawn(
+        _project_gate(workflow_id, card, decision),
+        name="gate projection",
+        attributes={"workflow_id": workflow_id},
     )
 
 
@@ -417,9 +403,10 @@ def schedule_escalation_projection(workflow_id: str, card: WorkCard) -> None:
     ``dispatch_ready.py::_project_escalation``) posts its own; this is
     the other place a ``coordinator_review`` card is created.
     """
-    task = asyncio.create_task(_project_escalation(workflow_id, card))
-    task.add_done_callback(
-        lambda t, wid=workflow_id: _log_scheduling_exception(t, wid)
+    spawn(
+        _project_escalation(workflow_id, card),
+        name="escalation projection",
+        attributes={"workflow_id": workflow_id},
     )
 
 
@@ -439,9 +426,10 @@ def schedule_breakdown_projection(workflow_id: str, _card: WorkCard) -> None:
 def schedule_attachment_projection(workflow_id: str, card: WorkCard) -> None:
     """Schedule attaching an approved gate's document (the PRD, the
     understanding) to the ticket, in the background."""
-    task = asyncio.create_task(_project_attachment(workflow_id, card))
-    task.add_done_callback(
-        lambda t, wid=workflow_id: _log_scheduling_exception(t, wid)
+    spawn(
+        _project_attachment(workflow_id, card),
+        name="attachment projection",
+        attributes={"workflow_id": workflow_id},
     )
 
 

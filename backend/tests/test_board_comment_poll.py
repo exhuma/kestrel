@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from app.models_board import CardKind
-from app.services.board import bootstrap_replies
+from app.services import background
 from app.services.board.bootstrap_replies import HeldReplies
 from app.services.board.comment_poll import CommentPollService
 from app.services.board.replies import ReplyService
@@ -320,7 +320,7 @@ async def test_the_release_route_continues_a_held_reply_in_the_background(
 
     assert not held.schedule("review-other", released=True)
     assert held.schedule(review_id, released=True)
-    await asyncio.gather(*bootstrap_replies._running)
+    await asyncio.gather(*background.running())
 
     assert _state(stack, gate.id) == "done"
 

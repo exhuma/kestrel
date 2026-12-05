@@ -22,6 +22,7 @@ from typing import Awaitable, Callable
 from app.config import get_settings
 from app.ports import WorkItem
 from app.reasoning.policy import get_reasoning_policy
+from app.services.background import periodic
 from app.services.task_sources import get_task_source_registry
 from app.storage.health_bus import HealthBus
 
@@ -175,9 +176,11 @@ class HealthPollService:
 
     async def run_forever(self) -> None:
         """Run a cycle immediately, then every configured interval."""
-        while True:
-            await self.run_cycle()
-            await asyncio.sleep(get_settings().health_check_interval_seconds)
+        await periodic(
+            self.run_cycle,
+            lambda: get_settings().health_check_interval_seconds,
+            name="health check",
+        )
 
 
 def _health_checks() -> list[tuple[str, CheckFn]]:

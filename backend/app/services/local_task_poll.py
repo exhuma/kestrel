@@ -10,7 +10,6 @@ instance is bound to one ``local`` task source.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from functools import lru_cache
@@ -19,6 +18,7 @@ from pathlib import Path
 from app.config import get_settings
 from app.config_models import TaskSourceConfig
 from app.ports import WorkItem
+from app.services.background import periodic
 from app.services.ingestion import IngestionService, get_ingestion_service
 from app.services.local_task_source import local_task_ref
 
@@ -106,9 +106,10 @@ class LocalTaskPollService:
 
     async def run_forever(self) -> None:
         """Run a cycle immediately, then every configured interval."""
-        while True:
-            await self.run_cycle()
-            await asyncio.sleep(get_settings().poll_interval_seconds)
+        await periodic(
+            self.run_cycle, lambda: get_settings().poll_interval_seconds,
+            name="local task poll",
+        )
 
 
 @lru_cache

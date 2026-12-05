@@ -109,6 +109,10 @@ holds the record. Constitution 2.0.0.
 
 ### Fixed
 
+- Background sweeps (claim recovery, CI polling, work-item and announcement
+  publishing, and the task-source polls) keep running after an error instead
+  of stopping until the next restart, and tasks started in the background are
+  no longer at risk of being dropped before they finish.
 - The request page shows its history and activity again: an earlier
   cleanup in this release removed the endpoint they load from.
 - A failed card can be retried or abandoned from the request page. The page

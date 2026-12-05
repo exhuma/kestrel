@@ -9,7 +9,6 @@ shared source-neutral ingestion guard. One service instance is bound to one
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from functools import lru_cache
 from urllib.parse import urlparse
@@ -17,6 +16,7 @@ from urllib.parse import urlparse
 from app.config import get_settings
 from app.config_models import TaskSourceConfig
 from app.ports import WorkItem
+from app.services.background import periodic
 from app.services.github import GitHubClient
 from app.services.ingestion import IngestionService, get_ingestion_service
 from app.services.jira import JiraClient
@@ -173,9 +173,10 @@ class JiraPollService:
 
     async def run_forever(self) -> None:
         """Run a cycle immediately, then every configured interval."""
-        while True:
-            await self.run_cycle()
-            await asyncio.sleep(get_settings().poll_interval_seconds)
+        await periodic(
+            self.run_cycle, lambda: get_settings().poll_interval_seconds,
+            name="jira poll",
+        )
 
 
 def _build_jira_service(source: TaskSourceConfig) -> JiraPollService:

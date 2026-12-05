@@ -5,17 +5,15 @@ on the singletons there.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
-from collections.abc import Coroutine
 from functools import lru_cache
-from typing import Any
 
 from app.config import get_settings
 from app.models_board import WorkCard
 from app.persistence.board_store import get_board_store
 from app.persistence.comment_store import CommentStore, get_comment_store
 from app.reasoning.policy import get_reasoning_policy
+from app.services.background import spawn
 from app.services.board.bootstrap import (
     get_announcement_service,
     get_gates_service,
@@ -33,8 +31,6 @@ _logger = logging.getLogger(__name__)
 #: The task sources whose tickets are read for replies, and the channel a
 #: decision taken there is credited to.
 REPLY_CHANNELS = {"jira-issue": "jira"}
-
-_running: set[asyncio.Task[Any]] = set()
 
 
 @lru_cache
@@ -99,7 +95,10 @@ class HeldReplies:
             self._replies.continue_released(review_id) if released
             else self._replies.discarded(review_id)
         )
-        _spawn(work, review_id)
+        spawn(
+            work, name="held reply continuation",
+            attributes={"review_id": review_id},
+        )
         return True
 
 
@@ -114,20 +113,3 @@ def _after_decision(workflow_id: str, card: WorkCard, decision: str) -> None:
     ticket. The reply's own confirmation stands in for the "gate
     decided" comment."""
     schedule_gate_followup(workflow_id, card, decision)
-
-
-def _spawn(work: Coroutine[Any, Any, bool], review_id: str) -> None:
-    task = asyncio.create_task(work)
-    _running.add(task)
-    task.add_done_callback(
-        lambda t, rid=review_id: _after_spawn(t, rid)
-    )
-
-
-def _after_spawn(task: asyncio.Task[Any], review_id: str) -> None:
-    _running.discard(task)
-    if not task.cancelled() and task.exception() is not None:
-        _logger.error(
-            "continuing held reply review %s failed", review_id,
-            exc_info=task.exception(),
-        )

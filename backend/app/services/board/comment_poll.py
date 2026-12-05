@@ -16,13 +16,13 @@ so the loop then reads nothing.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from app.models_board import TERMINAL_STATES, Workflow
 from app.persistence.board_store import BoardStore
 from app.persistence.comment_store import CommentStore
 from app.ports import TaskSource
+from app.services.background import periodic
 from app.services.board.replies import ReplyService
 
 _logger = logging.getLogger("kestrel.board.comment_poll")
@@ -59,12 +59,9 @@ class CommentPollService:
                 "comments from replies, so ticket replies are not read"
             )
             return
-        while True:
-            try:
-                await self.poll_once()
-            except Exception:  # the loop must outlive a cycle
-                _logger.exception("comment poll cycle failed")
-            await asyncio.sleep(self._interval_seconds)
+        await periodic(
+            self.poll_once, self._interval_seconds, name="comment poll"
+        )
 
     async def poll_once(self) -> int:
         """Read every active request's new comments once.
