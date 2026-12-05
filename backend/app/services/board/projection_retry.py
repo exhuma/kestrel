@@ -9,13 +9,13 @@ or restarts reach for it.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime, timedelta
 
 from app.models_board_records import ExternalProjectionRecord
 from app.persistence.board_store import BoardStore
 from app.persistence.board_time import now_utc
+from app.services.background import periodic
 from app.services.board.projections import (
     WORK_ITEM_KINDS,
     ProjectionsService,
@@ -60,12 +60,9 @@ class ProjectionRetryService:
     async def run_forever(self) -> None:
         """Retry failed posts until cancelled; one bad cycle never stops
         the loop."""
-        while True:
-            try:
-                await self.poll_once()
-            except Exception:  # the loop must outlive a cycle
-                _logger.exception("projection retry cycle failed")
-            await asyncio.sleep(self._interval_seconds)
+        await periodic(
+            self.poll_once, self._interval_seconds, name="projection retry"
+        )
 
     async def poll_once(self, *, now: datetime | None = None) -> int:
         """Retry every failed projection that is due.

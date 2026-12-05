@@ -18,12 +18,12 @@ own escalation pattern) and no further polling for that workflow.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from app.config import Settings
 from app.models_board import CardKind, Workflow
 from app.persistence.board_store import BoardStore
+from app.services.background import periodic
 from app.services.board.announcements.service import AnnouncementService
 from app.services.board.coordinator import CoordinatorService, CreateCardAction
 from app.services.task_sources import TaskSourceRegistry
@@ -52,9 +52,11 @@ class CiPollService:
 
     async def run_forever(self) -> None:
         """Poll every eligible workflow until cancelled."""
-        while True:
-            await self.poll_once()
-            await asyncio.sleep(self._settings.board_ci_poll_interval_seconds)
+        await periodic(
+            self.poll_once,
+            lambda: self._settings.board_ci_poll_interval_seconds,
+            name="ci poll",
+        )
 
     async def poll_once(self) -> None:
         """Check every currently-eligible workflow's required CI once."""

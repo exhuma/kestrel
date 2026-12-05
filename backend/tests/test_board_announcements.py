@@ -23,6 +23,7 @@ from app.documents import (
     paragraph,
 )
 from app.models_board import CardKind, WorkCard
+from app.services import background
 from app.services.board.announcements import gates as words
 from app.services.board.announcements import status as status_words
 from app.services.board.announcements.common import Context, People
@@ -383,7 +384,7 @@ async def test_the_board_hook_schedules_a_pass(tmp_path: Path) -> None:
     open_gate(stack, CardKind.PRD_GATE, None, "approve_prd")
 
     stack.service.schedule(WORKFLOW_ID)
-    await asyncio.gather(*stack.service._running)
+    await asyncio.gather(*background.running())
 
     assert len(stack.source.comments()) == 1
 
