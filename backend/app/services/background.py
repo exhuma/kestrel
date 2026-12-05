@@ -2,8 +2,7 @@
 
 Two small helpers every background job shares: :func:`periodic` runs a
 sweep forever, and :func:`spawn` runs a one-off task in the background.
-Neither lets an error go unlogged, and neither lets one end the work it
-belongs to.
+Both log every error, and neither lets one end the work it belongs to.
 """
 from __future__ import annotations
 
