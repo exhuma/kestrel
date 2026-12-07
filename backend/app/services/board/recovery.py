@@ -16,12 +16,12 @@ would leave a ready card waiting for ever.
 """
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from datetime import datetime
 
 from app.models_board import CardState, WorkCard
 from app.persistence.board_claims_store import BoardClaimsStore
+from app.services.background import periodic
 from app.services.board.service import BoardService
 
 _RETRIED_EVENT = "card.recovery_retry"
@@ -50,10 +50,13 @@ class RecoveryService:
 
     async def run_forever(self) -> None:
         """Sweep for expired claims until cancelled."""
-        while True:
-            self.recover_expired_claims()
-            self.nudge_waiting_work()
-            await asyncio.sleep(self._interval_seconds)
+        await periodic(
+            self._sweep, self._interval_seconds, name="claim recovery"
+        )
+
+    async def _sweep(self) -> None:
+        self.recover_expired_claims()
+        self.nudge_waiting_work()
 
     def nudge_waiting_work(self) -> list[str]:
         """Re-trigger scheduling for every workflow with claimable ready

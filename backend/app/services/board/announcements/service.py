@@ -24,6 +24,7 @@ from app.documents import Document
 from app.models_board import CardState, WorkCard
 from app.persistence.board_store import BoardStore
 from app.ports import TaskSource
+from app.services.background import periodic, spawn
 from app.services.board.announcements import status
 from app.services.board.announcements.common import (
     DEFAULT_MARKER,
@@ -69,18 +70,18 @@ class AnnouncementService:
     def __init__(self, deps: AnnouncementDeps) -> None:
         self._deps = deps
         self._lock = asyncio.Lock()
-        self._running: set[asyncio.Task[None]] = set()
 
     def schedule(self, workflow_id: str) -> None:
         """Look at *workflow_id* in the background (the board's mutation
         hook). Without a running event loop there is nothing to do."""
         try:
-            loop = asyncio.get_running_loop()
+            asyncio.get_running_loop()
         except RuntimeError:
             return
-        task = loop.create_task(self.announce(workflow_id))
-        self._running.add(task)
-        task.add_done_callback(self._running.discard)
+        spawn(
+            self.announce(workflow_id), name="announcement",
+            attributes={"workflow_id": workflow_id},
+        )
 
     async def announce(self, workflow_id: str) -> None:
         """One pass: say what has happened on *workflow_id* and has not
@@ -98,10 +99,11 @@ class AnnouncementService:
         comment that could not even be built is otherwise lost, because
         a request waiting on a person has no further board changes to
         prompt another pass."""
-        while True:
-            for workflow in self._deps.store.list_workflows():
-                await self.announce(workflow.id)
-            await asyncio.sleep(interval_seconds)
+        await periodic(self._sweep, interval_seconds, name="announcements")
+
+    async def _sweep(self) -> None:
+        for workflow in self._deps.store.list_workflows():
+            await self.announce(workflow.id)
 
     def announced_at(self, card: WorkCard) -> datetime | None:
         """When the announcement for the gate *card* was posted (naive

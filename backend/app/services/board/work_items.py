@@ -42,6 +42,7 @@ from app.models_board_records import ExternalProjectionRecord
 from app.persistence.board_store import BoardStore
 from app.persistence.board_time import now_utc
 from app.ports import TaskSource
+from app.services.background import periodic, spawn
 from app.services.board.announcements.common import finish
 from app.services.board.announcements.service import AnnouncementService
 from app.services.board.artifacts import ArtifactsService
@@ -90,18 +91,25 @@ class WorkItemPublisher:
     def schedule(self, workflow_id: str) -> None:
         """Publish *workflow_id*'s work items in the background."""
         try:
-            loop = asyncio.get_running_loop()
+            asyncio.get_running_loop()
         except RuntimeError:
             return
-        loop.create_task(self.publish(workflow_id))
+        spawn(
+            self.publish(workflow_id), name="work item publishing",
+            attributes={"workflow_id": workflow_id},
+        )
 
     async def run_forever(self) -> None:
         """Publish whatever is still missing, every interval: failed
         steps, and plans whose publishing never started."""
-        while True:
-            for workflow in self._deps.store.list_workflows():
-                await self.publish(workflow.id)
-            await asyncio.sleep(self._deps.interval_seconds)
+        await periodic(
+            self._sweep, self._deps.interval_seconds,
+            name="work item publishing",
+        )
+
+    async def _sweep(self) -> None:
+        for workflow in self._deps.store.list_workflows():
+            await self.publish(workflow.id)
 
     async def publish(self, workflow_id: str) -> None:
         """One pass. Never raises: a source that is down is tried again
